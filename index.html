@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Excavator BLE Controller</title>
+<style>
+  :root{ --bg:#12151c; --panel:#1c212c; --edge:#2c3442; --accent:#e0a800; --go:#2f855a; --stop:#c53030; --txt:#e8edf2; }
+  *{ box-sizing:border-box; -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; }
+  html,body{ margin:0; height:100%; background:var(--bg); color:var(--txt);
+             font-family:system-ui,Arial,sans-serif; overflow:hidden; touch-action:none; }
+  #bar{ display:flex; align-items:center; gap:10px; padding:8px 12px; background:var(--panel); }
+  #bar button{ font-size:15px; font-weight:700; padding:10px 14px; border:none; border-radius:8px; color:#fff; }
+  #btnConnect{ background:var(--go); }
+  #btnStop{ background:var(--stop); margin-left:auto; }
+  #status{ font-size:14px; opacity:.9; }
+  #main{ position:absolute; top:52px; left:0; right:0; bottom:0; display:flex;
+         align-items:center; justify-content:space-between; padding:0 4vw; }
+  .stickwrap{ display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .stick{ position:relative; width:38vh; height:38vh; max-width:280px; max-height:280px;
+          border-radius:50%; background:radial-gradient(circle,#232b38,#161b24);
+          border:3px solid var(--edge); touch-action:none; }
+  .stick .cross{ position:absolute; inset:0; }
+  .knob{ position:absolute; left:50%; top:50%; width:30%; height:30%;
+         margin:-15% 0 0 -15%; border-radius:50%; background:#39424f;
+         border:3px solid #4a5563; transition:transform .05s linear; }
+  .lab{ font-size:13px; font-weight:700; opacity:.85; }
+  #travel{ display:flex; flex-direction:column; gap:12px; align-items:center; }
+  #travel .row{ display:flex; gap:34px; }
+  .tbtn{ width:78px; height:60px; border-radius:12px; background:var(--go);
+         color:#fff; font-size:22px; font-weight:800; border:none; touch-action:none; }
+  .tbtn:active{ background:#276749; }
+  #travel .cap{ font-size:12px; opacity:.75; }
+</style>
+</head>
+<body>
+  <div id="bar">
+    <button id="btnConnect">Connect</button>
+    <span id="status">Disconnected</span>
+    <button id="btnStop">STOP</button>
+  </div>
+
+  <div id="main">
+    <!-- LEFT stick: arm (up/down) + swing (left/right) -->
+    <div class="stickwrap">
+      <div class="lab">ARM ▲▼ · SWING ◀▶</div>
+      <div class="stick" id="stickL"><div class="knob" id="knobL"></div></div>
+    </div>
+
+    <!-- TRAVEL levers -->
+    <div id="travel">
+      <span class="cap">TRACKS</span>
+      <div class="row">
+        <button class="tbtn" data-dn="LF" data-up="LS">L▲</button>
+        <button class="tbtn" data-dn="RF" data-up="RS">R▲</button>
+      </div>
+      <div class="row">
+        <button class="tbtn" data-dn="LB" data-up="LS">L▼</button>
+        <button class="tbtn" data-dn="RB" data-up="RS">R▼</button>
+      </div>
+    </div>
+
+    <!-- RIGHT stick: boom (up/down, ISO) + bucket (left/right) -->
+    <div class="stickwrap">
+      <div class="lab">BOOM ▲▼ · BUCKET ◀▶</div>
+      <div class="stick" id="stickR"><div class="knob" id="knobR"></div></div>
+    </div>
+  </div>
+
+<script>
+/* ---------- BLE connection to JDY-16 (service FFE0 / char FFE1) ---------- */
+let characteristic = null;
+const statusEl = document.getElementById('status');
+const encoder = new TextEncoder();
+
+// serialized write queue so BLE writes don't overlap
+let queue = [], busy = false;
+function enqueue(cmd){ queue.push(cmd); pump(); }
+async function pump(){
+  if(busy || !characteristic) return;
+  busy = true;
+  while(queue.length){
+    const cmd = queue.shift();
+    const data = encoder.encode(cmd + "\n");
+    try{
+      if(characteristic.properties.writeWithoutResponse) await characteristic.writeValueWithoutResponse(data);
+      else await characteristic.writeValue(data);
+    }catch(e){ /* drop on error, keep going */ }
+  }
+  busy = false;
+}
+
+document.getElementById('btnConnect').onclick = async () => {
+  if(!navigator.bluetooth){ statusEl.textContent = 'Web Bluetooth not supported — use Chrome on Android'; return; }
+  try{
+    statusEl.textContent = 'Scanning…';
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ services:[0xFFE0] }, { namePrefix:'JDY' }],
+      optionalServices: [0xFFE0, 0xFFF0]
+    });
+    device.addEventListener('gattdisconnected', () => { statusEl.textContent = 'Disconnected'; characteristic = null; });
+    const server = await device.gatt.connect();
+    // try FFE0/FFE1, fall back to FFF0/FFF1
+    let svc, ch;
+    try{ svc = await server.getPrimaryService(0xFFE0); ch = await svc.getCharacteristic(0xFFE1); }
+    catch(e){ svc = await server.getPrimaryService(0xFFF0); ch = await svc.getCharacteristic(0xFFF1); }
+    characteristic = ch;
+    statusEl.textContent = 'Connected: ' + (device.name || 'JDY-16');
+  }catch(err){ statusEl.textContent = 'Connect failed: ' + err.message; }
+};
+
+document.getElementById('btnStop').onclick = () => enqueue('C');
+
+/* ---------- Joystick factory ---------- */
+const DZ = 0.32;   // deadzone fraction of radius
+function makeStick(stickId, knobId, map){
+  const base = document.getElementById(stickId);
+  const knob = document.getElementById(knobId);
+  let active = false, lastV = map.vstop, lastH = map.hstop, pid = null;
+
+  function sendV(s){ if(s!==lastV){ lastV=s; enqueue(s); } }
+  function sendH(s){ if(s!==lastH){ lastH=s; enqueue(s); } }
+
+  function move(px,py){
+    const r = base.getBoundingClientRect();
+    const rad = r.width/2;
+    let dx = px-(r.left+rad), dy = py-(r.top+rad);
+    const mag = Math.hypot(dx,dy);
+    if(mag>rad){ dx*=rad/mag; dy*=rad/mag; }           // clamp knob inside
+    knob.style.transform = `translate(${dx}px,${dy}px)`;
+    const nx=dx/rad, ny=dy/rad;
+    sendV( ny < -DZ ? map.up   : ny > DZ ? map.down  : map.vstop );
+    sendH( nx < -DZ ? map.left : nx > DZ ? map.right : map.hstop );
+  }
+  function release(){
+    active=false; pid=null;
+    knob.style.transform = 'translate(0,0)';
+    sendV(map.vstop); sendH(map.hstop);
+  }
+  base.addEventListener('pointerdown', e=>{ active=true; pid=e.pointerId; base.setPointerCapture(pid); move(e.clientX,e.clientY); });
+  base.addEventListener('pointermove', e=>{ if(active && e.pointerId===pid) move(e.clientX,e.clientY); });
+  base.addEventListener('pointerup',   e=>{ if(e.pointerId===pid) release(); });
+  base.addEventListener('pointercancel', ()=>release());
+}
+
+// LEFT: up=ARM out(AU) down=ARM in(AD); left=SWING(WL) right=SWING(WR)
+makeStick('stickL','knobL',{ up:'AU', down:'AD', vstop:'AS', left:'WL', right:'WR', hstop:'WS' });
+// RIGHT: up=BOOM lower(BD) down=BOOM raise(BU); left=BUCKET in(KU) right=BUCKET out(KD)  [ISO]
+makeStick('stickR','knobR',{ up:'BD', down:'BU', vstop:'BS', left:'KU', right:'KD', hstop:'KS' });
+
+/* ---------- Travel buttons (momentary) ---------- */
+document.querySelectorAll('.tbtn').forEach(b=>{
+  const dn=b.dataset.dn, up=b.dataset.up;
+  b.addEventListener('pointerdown', e=>{ b.setPointerCapture(e.pointerId); enqueue(dn); });
+  b.addEventListener('pointerup',   ()=>enqueue(up));
+  b.addEventListener('pointercancel',()=>enqueue(up));
+  b.addEventListener('pointerleave',()=>enqueue(up));
+});
+</script>
+</body>
+</html>
