@@ -5,157 +5,292 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Excavator BLE Controller</title>
 <style>
-  :root{ --bg:#12151c; --panel:#1c212c; --edge:#2c3442; --accent:#e0a800; --go:#2f855a; --stop:#c53030; --txt:#e8edf2; }
+  :root{ --bg:#12151c; --panel:#1c212c; --edge:#2c3442; --go:#2f855a; --stop:#c53030; --txt:#e8edf2; }
   *{ box-sizing:border-box; -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; }
   html,body{ margin:0; height:100%; background:var(--bg); color:var(--txt);
              font-family:system-ui,Arial,sans-serif; overflow:hidden; touch-action:none; }
   #bar{ display:flex; align-items:center; gap:10px; padding:8px 12px; background:var(--panel); }
   #bar button{ font-size:15px; font-weight:700; padding:10px 14px; border:none; border-radius:8px; color:#fff; }
   #btnConnect{ background:var(--go); }
+  #btnKeys{ background:#3b4557; }
   #btnStop{ background:var(--stop); margin-left:auto; }
   #status{ font-size:14px; opacity:.9; }
+  #pad{ font-size:13px; opacity:.55; }
+  #pad.on{ opacity:1; color:#68d391; }
+  #last{ font-size:13px; opacity:.6; min-width:44px; }
   #main{ position:absolute; top:52px; left:0; right:0; bottom:0; display:flex;
          align-items:center; justify-content:space-between; padding:0 4vw; }
   .stickwrap{ display:flex; flex-direction:column; align-items:center; gap:8px; }
   .stick{ position:relative; width:38vh; height:38vh; max-width:280px; max-height:280px;
           border-radius:50%; background:radial-gradient(circle,#232b38,#161b24);
           border:3px solid var(--edge); touch-action:none; }
-  .stick .cross{ position:absolute; inset:0; }
   .knob{ position:absolute; left:50%; top:50%; width:30%; height:30%;
          margin:-15% 0 0 -15%; border-radius:50%; background:#39424f;
          border:3px solid #4a5563; transition:transform .05s linear; }
   .lab{ font-size:13px; font-weight:700; opacity:.85; }
+  .keys{ font-size:11px; opacity:.5; }
   #travel{ display:flex; flex-direction:column; gap:12px; align-items:center; }
   #travel .row{ display:flex; gap:34px; }
   .tbtn{ width:78px; height:60px; border-radius:12px; background:var(--go);
-         color:#fff; font-size:22px; font-weight:800; border:none; touch-action:none; }
-  .tbtn:active{ background:#276749; }
+         color:#fff; font-size:20px; font-weight:800; border:none; touch-action:none; }
+  .tbtn.on, .tbtn:active{ background:#276749; transform:scale(.96); }
+  .tbtn small{ display:block; font-size:10px; opacity:.7; font-weight:600; }
   #travel .cap{ font-size:12px; opacity:.75; }
+  #help{ position:absolute; inset:0; background:rgba(8,10,14,.95); display:none; padding:22px; overflow:auto; }
+  #help.show{ display:block; }
+  #help h3{ margin:14px 0 8px; } #help h3:first-child{ margin-top:0; }
+  #help table{ border-collapse:collapse; font-size:14px; }
+  #help td{ padding:4px 16px 4px 0; }
+  #help kbd{ background:#2c3442; border:1px solid #454f60; border-radius:5px; padding:2px 8px; font-weight:700; }
+  #help .close{ margin-top:16px; background:var(--stop); color:#fff; border:none;
+                padding:10px 18px; border-radius:8px; font-weight:700; }
 </style>
 </head>
 <body>
   <div id="bar">
     <button id="btnConnect">Connect</button>
     <span id="status">Disconnected</span>
+    <span id="pad">No gamepad</span>
+    <span id="last"></span>
+    <button id="btnKeys">Keys</button>
     <button id="btnStop">STOP</button>
   </div>
 
   <div id="main">
-    <!-- LEFT stick: arm (up/down) + swing (left/right) -->
     <div class="stickwrap">
       <div class="lab">ARM ▲▼ · SWING ◀▶</div>
       <div class="stick" id="stickL"><div class="knob" id="knobL"></div></div>
+      <div class="keys">W/S · A/D — or pad L-stick</div>
     </div>
 
-    <!-- TRAVEL levers -->
     <div id="travel">
       <span class="cap">TRACKS</span>
       <div class="row">
-        <button class="tbtn" data-dn="LF" data-up="LS">L▲</button>
-        <button class="tbtn" data-dn="RF" data-up="RS">R▲</button>
+        <button class="tbtn" id="bLF" data-side="L" data-dir="1">L▲<small>T / LB</small></button>
+        <button class="tbtn" id="bRF" data-side="R" data-dir="1">R▲<small>Y / RB</small></button>
       </div>
       <div class="row">
-        <button class="tbtn" data-dn="LB" data-up="LS">L▼</button>
-        <button class="tbtn" data-dn="RB" data-up="RS">R▼</button>
+        <button class="tbtn" id="bLB" data-side="L" data-dir="-1">L▼<small>G / LT</small></button>
+        <button class="tbtn" id="bRB" data-side="R" data-dir="-1">R▼<small>H / RT</small></button>
       </div>
     </div>
 
-    <!-- RIGHT stick: boom (up/down, ISO) + bucket (left/right) -->
     <div class="stickwrap">
       <div class="lab">BOOM ▲▼ · BUCKET ◀▶</div>
       <div class="stick" id="stickR"><div class="knob" id="knobR"></div></div>
+      <div class="keys">↑/↓ · ←/→ — or pad R-stick</div>
     </div>
   </div>
 
+  <div id="help">
+    <h3>Xbox 360 controller</h3>
+    <table>
+      <tr><td><b>Left stick</b></td><td>↑↓ arm roll-out/in · ←→ swing left/right</td></tr>
+      <tr><td><b>Right stick</b></td><td>↑↓ boom lower/raise (ISO) · ←→ bucket in/out</td></tr>
+      <tr><td><b>LB / LT</b></td><td>Left track forward / reverse</td></tr>
+      <tr><td><b>RB / RT</b></td><td>Right track forward / reverse</td></tr>
+      <tr><td><b>A button</b></td><td>STOP everything</td></tr>
+      <tr><td colspan="2" style="opacity:.6">Press any button once so the browser detects the pad.</td></tr>
+    </table>
+    <h3>Keyboard</h3>
+    <table>
+      <tr><td><kbd>W</kbd>/<kbd>S</kbd></td><td>Arm roll-out / roll-in</td></tr>
+      <tr><td><kbd>A</kbd>/<kbd>D</kbd></td><td>Swing left / right</td></tr>
+      <tr><td><kbd>↑</kbd>/<kbd>↓</kbd></td><td>Boom lower / raise</td></tr>
+      <tr><td><kbd>←</kbd>/<kbd>→</kbd></td><td>Bucket roll-in / roll-out</td></tr>
+      <tr><td><kbd>T</kbd>/<kbd>G</kbd></td><td>Left track fwd / rev</td></tr>
+      <tr><td><kbd>Y</kbd>/<kbd>H</kbd></td><td>Right track fwd / rev</td></tr>
+      <tr><td><kbd>Space</kbd></td><td>STOP everything</td></tr>
+    </table>
+    <button class="close" id="btnHelpClose">Close</button>
+  </div>
+
 <script>
-/* ---------- BLE connection to JDY-16 (service FFE0 / char FFE1) ---------- */
+/* ============ BLE (JDY-16: service FFE0 / characteristic FFE1) ============ */
 let characteristic = null;
 const statusEl = document.getElementById('status');
-const encoder = new TextEncoder();
+const lastEl   = document.getElementById('last');
+const padEl    = document.getElementById('pad');
+const encoder  = new TextEncoder();
 
-// serialized write queue so BLE writes don't overlap
 let queue = [], busy = false;
-function enqueue(cmd){ queue.push(cmd); pump(); }
+function enqueue(cmd){ queue.push(cmd); lastEl.textContent = cmd; pump(); }
 async function pump(){
   if(busy || !characteristic) return;
   busy = true;
   while(queue.length){
-    const cmd = queue.shift();
-    const data = encoder.encode(cmd + "\n");
+    const data = encoder.encode(queue.shift() + "\n");
     try{
       if(characteristic.properties.writeWithoutResponse) await characteristic.writeValueWithoutResponse(data);
       else await characteristic.writeValue(data);
-    }catch(e){ /* drop on error, keep going */ }
+    }catch(e){}
   }
   busy = false;
 }
 
 document.getElementById('btnConnect').onclick = async () => {
-  if(!navigator.bluetooth){ statusEl.textContent = 'Web Bluetooth not supported — use Chrome on Android'; return; }
+  if(!navigator.bluetooth){ statusEl.textContent = 'Web Bluetooth unsupported — use Chrome'; return; }
   try{
     statusEl.textContent = 'Scanning…';
     const device = await navigator.bluetooth.requestDevice({
       filters: [{ services:[0xFFE0] }, { namePrefix:'JDY' }],
       optionalServices: [0xFFE0, 0xFFF0]
     });
-    device.addEventListener('gattdisconnected', () => { statusEl.textContent = 'Disconnected'; characteristic = null; });
+    device.addEventListener('gattserverdisconnected', () => {
+      statusEl.textContent = 'Disconnected'; characteristic = null; });
     const server = await device.gatt.connect();
-    // try FFE0/FFE1, fall back to FFF0/FFF1
     let svc, ch;
     try{ svc = await server.getPrimaryService(0xFFE0); ch = await svc.getCharacteristic(0xFFE1); }
     catch(e){ svc = await server.getPrimaryService(0xFFF0); ch = await svc.getCharacteristic(0xFFF1); }
     characteristic = ch;
     statusEl.textContent = 'Connected: ' + (device.name || 'JDY-16');
-  }catch(err){ statusEl.textContent = 'Connect failed: ' + err.message; }
+  }catch(err){ statusEl.textContent = 'Failed: ' + err.message; }
 };
-
 document.getElementById('btnStop').onclick = () => enqueue('C');
 
-/* ---------- Joystick factory ---------- */
-const DZ = 0.32;   // deadzone fraction of radius
+/* ==================== Joysticks ==================== */
+const DZ = 0.35;
 function makeStick(stickId, knobId, map){
   const base = document.getElementById(stickId);
   const knob = document.getElementById(knobId);
-  let active = false, lastV = map.vstop, lastH = map.hstop, pid = null;
+  let touching=false, pid=null, lastV=map.vstop, lastH=map.hstop;
 
-  function sendV(s){ if(s!==lastV){ lastV=s; enqueue(s); } }
-  function sendH(s){ if(s!==lastH){ lastH=s; enqueue(s); } }
+  const sendV = s => { if(s!==lastV){ lastV=s; enqueue(s); } };
+  const sendH = s => { if(s!==lastH){ lastH=s; enqueue(s); } };
 
-  function move(px,py){
-    const r = base.getBoundingClientRect();
-    const rad = r.width/2;
-    let dx = px-(r.left+rad), dy = py-(r.top+rad);
-    const mag = Math.hypot(dx,dy);
-    if(mag>rad){ dx*=rad/mag; dy*=rad/mag; }           // clamp knob inside
-    knob.style.transform = `translate(${dx}px,${dy}px)`;
-    const nx=dx/rad, ny=dy/rad;
+  function apply(nx, ny, dxPx, dyPx){
+    knob.style.transform = `translate(${dxPx}px,${dyPx}px)`;
     sendV( ny < -DZ ? map.up   : ny > DZ ? map.down  : map.vstop );
     sendH( nx < -DZ ? map.left : nx > DZ ? map.right : map.hstop );
   }
-  function release(){
-    active=false; pid=null;
-    knob.style.transform = 'translate(0,0)';
-    sendV(map.vstop); sendH(map.hstop);
+  function fromPointer(px,py){
+    const r = base.getBoundingClientRect(), rad = r.width/2;
+    let dx = px-(r.left+rad), dy = py-(r.top+rad);
+    const m = Math.hypot(dx,dy);
+    if(m>rad){ dx*=rad/m; dy*=rad/m; }
+    apply(dx/rad, dy/rad, dx, dy);
   }
-  base.addEventListener('pointerdown', e=>{ active=true; pid=e.pointerId; base.setPointerCapture(pid); move(e.clientX,e.clientY); });
-  base.addEventListener('pointermove', e=>{ if(active && e.pointerId===pid) move(e.clientX,e.clientY); });
-  base.addEventListener('pointerup',   e=>{ if(e.pointerId===pid) release(); });
-  base.addEventListener('pointercancel', ()=>release());
+  base.addEventListener('pointerdown', e=>{ touching=true; pid=e.pointerId; base.setPointerCapture(pid); fromPointer(e.clientX,e.clientY); });
+  base.addEventListener('pointermove', e=>{ if(touching&&e.pointerId===pid) fromPointer(e.clientX,e.clientY); });
+  base.addEventListener('pointerup',   e=>{ if(e.pointerId===pid){ touching=false; pid=null; apply(0,0,0,0); } });
+  base.addEventListener('pointercancel', ()=>{ touching=false; pid=null; apply(0,0,0,0); });
+
+  return {
+    // vx,vy are -1..1 (from keys or gamepad); ignored while a finger is on the stick
+    setAxes(vx, vy){
+      if(touching) return;
+      const rad = base.getBoundingClientRect().width/2;
+      apply(vx, vy, vx*rad*0.62, vy*rad*0.62);
+    }
+  };
+}
+// LEFT  : up=ARM out(AU) down=ARM in(AD) | left=SWING(WL) right=SWING(WR)
+const stickL = makeStick('stickL','knobL',{ up:'AU', down:'AD', vstop:'AS', left:'WL', right:'WR', hstop:'WS' });
+// RIGHT : ISO — up=BOOM lower(BD) down=BOOM raise(BU) | left=BUCKET in(KU) right=BUCKET out(KD)
+const stickR = makeStick('stickR','knobR',{ up:'BD', down:'BU', vstop:'BS', left:'KU', right:'KD', hstop:'KS' });
+
+/* ============ Tracks: one place all inputs funnel through ============ */
+const trackState = { L:0, R:0 };            // -1 rev, 0 stop, +1 fwd
+const trackCmd = { L:{1:'LF','-1':'LB',0:'LS'}, R:{1:'RF','-1':'RB',0:'RS'} };
+const trackBtn = { L:{1:'bLF','-1':'bLB'},     R:{1:'bRF','-1':'bRB'} };
+
+function setTrack(side, dir){
+  if(trackState[side] === dir) return;
+  // clear old highlight
+  const oldId = trackBtn[side][trackState[side]];
+  if(oldId) document.getElementById(oldId).classList.remove('on');
+  trackState[side] = dir;
+  enqueue(trackCmd[side][dir]);
+  const newId = trackBtn[side][dir];
+  if(newId) document.getElementById(newId).classList.add('on');
 }
 
-// LEFT: up=ARM out(AU) down=ARM in(AD); left=SWING(WL) right=SWING(WR)
-makeStick('stickL','knobL',{ up:'AU', down:'AD', vstop:'AS', left:'WL', right:'WR', hstop:'WS' });
-// RIGHT: up=BOOM lower(BD) down=BOOM raise(BU); left=BUCKET in(KU) right=BUCKET out(KD)  [ISO]
-makeStick('stickR','knobR',{ up:'BD', down:'BU', vstop:'BS', left:'KU', right:'KD', hstop:'KS' });
-
-/* ---------- Travel buttons (momentary) ---------- */
+// on-screen travel buttons
 document.querySelectorAll('.tbtn').forEach(b=>{
-  const dn=b.dataset.dn, up=b.dataset.up;
-  b.addEventListener('pointerdown', e=>{ b.setPointerCapture(e.pointerId); enqueue(dn); });
-  b.addEventListener('pointerup',   ()=>enqueue(up));
-  b.addEventListener('pointercancel',()=>enqueue(up));
-  b.addEventListener('pointerleave',()=>enqueue(up));
+  const side=b.dataset.side, dir=parseInt(b.dataset.dir,10);
+  b.addEventListener('pointerdown', e=>{ b.setPointerCapture(e.pointerId); setTrack(side,dir); });
+  b.addEventListener('pointerup',   ()=>setTrack(side,0));
+  b.addEventListener('pointercancel',()=>setTrack(side,0));
+  b.addEventListener('pointerleave',()=>setTrack(side,0));
 });
+
+/* ==================== Keyboard ==================== */
+const held = new Set();
+const kAxis = (neg,pos) => (held.has(neg)?-1:0) + (held.has(pos)?1:0);
+
+window.addEventListener('keydown', e=>{
+  const k = e.key.toLowerCase();
+  if(k === ' '){ e.preventDefault(); enqueue('C'); return; }
+  if(k.startsWith('arrow')) e.preventDefault();
+  if(e.repeat || held.has(k)) return;
+  held.add(k); updateInputs();
+});
+window.addEventListener('keyup', e=>{
+  const k = e.key.toLowerCase();
+  if(held.delete(k)) updateInputs();
+});
+window.addEventListener('blur', ()=>{ held.clear(); updateInputs(); });
+
+/* ==================== Xbox 360 gamepad ====================
+   Standard mapping: axes 0/1 = left stick, 2/3 = right stick,
+   buttons 4=LB 5=RB 6=LT 7=RT, 0=A                                  */
+let padIndex = null, prevA = false;
+const dead = v => Math.abs(v) < DZ ? 0 : v;
+
+window.addEventListener('gamepadconnected', e=>{
+  padIndex = e.gamepad.index;
+  padEl.textContent = 'Gamepad ✓'; padEl.classList.add('on');
+});
+window.addEventListener('gamepaddisconnected', ()=>{
+  padIndex = null; padEl.textContent = 'No gamepad'; padEl.classList.remove('on');
+  updateInputs();
+});
+
+function readPad(){
+  if(padIndex === null) return null;
+  const gp = navigator.getGamepads()[padIndex];
+  if(!gp) return null;
+  const btn = i => gp.buttons[i] ? (gp.buttons[i].value > 0.3 || gp.buttons[i].pressed) : false;
+  return {
+    lx: dead(gp.axes[0] || 0), ly: dead(gp.axes[1] || 0),
+    rx: dead(gp.axes[2] || 0), ry: dead(gp.axes[3] || 0),
+    lFwd: btn(4), lRev: btn(6),      // LB / LT
+    rFwd: btn(5), rRev: btn(7),      // RB / RT
+    a:    btn(0)
+  };
+}
+
+/* ============ Merge keyboard + gamepad, apply to outputs ============ */
+function updateInputs(){
+  const gp = readPad();
+
+  let lx = kAxis('a','d'),           ly = kAxis('w','s');
+  let rx = kAxis('arrowleft','arrowright'), ry = kAxis('arrowup','arrowdown');
+  let tl = (held.has('t')?1:0) + (held.has('g')?-1:0);
+  let tr = (held.has('y')?1:0) + (held.has('h')?-1:0);
+
+  if(gp){                                    // gamepad overrides when moved
+    if(gp.lx) lx = gp.lx;   if(gp.ly) ly = gp.ly;
+    if(gp.rx) rx = gp.rx;   if(gp.ry) ry = gp.ry;
+    if(gp.lFwd) tl = 1; else if(gp.lRev) tl = -1;
+    if(gp.rFwd) tr = 1; else if(gp.rRev) tr = -1;
+    if(gp.a && !prevA) enqueue('C');         // A button = STOP (on press)
+    prevA = gp.a;
+  }
+
+  stickL.setAxes(lx, ly);
+  stickR.setAxes(rx, ry);
+  setTrack('L', tl);
+  setTrack('R', tr);
+}
+
+// poll continuously so the gamepad is read every frame
+(function loop(){ updateInputs(); requestAnimationFrame(loop); })();
+
+/* ==================== Help overlay ==================== */
+const help = document.getElementById('help');
+document.getElementById('btnKeys').onclick      = ()=>help.classList.add('show');
+document.getElementById('btnHelpClose').onclick = ()=>help.classList.remove('show');
 </script>
 </body>
 </html>
