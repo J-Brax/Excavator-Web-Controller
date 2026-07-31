@@ -252,19 +252,21 @@ function setTrack(side,dir){
   if(newId) document.getElementById(newId).classList.add('on');
 }
 
-/* FIXED press-and-hold:
-   - preventDefault stops the browser turning it into a tap/scroll gesture
-   - setPointerCapture keeps events on the button even if the finger drifts
-   - NO pointerleave handler (that was cancelling the hold on tiny movement) */
+/* Touch state for the track buttons. The render loop MERGES this with
+   keyboard/gamepad instead of overwriting it — that overwrite was what
+   made a press-and-hold act momentary. */
+const touchTrack = {L:0, R:0};
+
 document.querySelectorAll('.tbtn').forEach(b=>{
   const side=b.dataset.side, dir=parseInt(b.dataset.dir,10);
   let pid=null;
   b.addEventListener('pointerdown',e=>{
     e.preventDefault(); pid=e.pointerId;
     try{ b.setPointerCapture(pid); }catch(_){}
-    setTrack(side,dir);
+    touchTrack[side]=dir; updateInputs();
   });
-  const rel=e=>{ if(pid!==null&&(!e||e.pointerId===pid)){ pid=null; setTrack(side,0);} };
+  const rel=e=>{ if(pid!==null&&(!e||e.pointerId===pid)){ pid=null;
+                   touchTrack[side]=0; updateInputs(); } };
   b.addEventListener('pointerup',rel);
   b.addEventListener('pointercancel',rel);
   b.addEventListener('contextmenu',e=>e.preventDefault());
@@ -318,9 +320,11 @@ function updateInputs(){
   }
   stickL.setAxes(lx,ly);
   stickR.setAxes(rx,ry);
-  // don't let keyboard/gamepad override a finger already holding a track button
-  if(!gp || (gp.lFwd||gp.lRev||held.has('t')||held.has('g'))) { if(tl!==0||trackState.L!==0) setTrack('L',tl); }
-  if(!gp || (gp.rFwd||gp.rRev||held.has('y')||held.has('h'))) { if(tr!==0||trackState.R!==0) setTrack('R',tr); }
+
+  // MERGE: touch wins, then keyboard, then gamepad. setTrack() only sends
+  // a command when the value actually changes, so holding is stable.
+  setTrack('L', touchTrack.L !== 0 ? touchTrack.L : tl);
+  setTrack('R', touchTrack.R !== 0 ? touchTrack.R : tr);
 }
 (function loop(){ updateInputs(); requestAnimationFrame(loop); })();
 </script>
